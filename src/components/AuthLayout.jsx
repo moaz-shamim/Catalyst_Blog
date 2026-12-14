@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 
@@ -16,5 +16,16 @@ export default function Protected({ children, authentication = true }) {
     setLoader(false);
   }, [authStatus, navigate, authentication]);
 
-  return loader ? <h1>Loading...</h1> : <>{children}</>;
+  if (loader) {
+    return (
+      <div className="w-full min-h-[60vh] flex items-center justify-center px-4">
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-8 w-8 rounded-full border-2 border-brand border-t-transparent animate-spin" />
+          <p className="text-sm text-ink-muted">Checking session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
 }

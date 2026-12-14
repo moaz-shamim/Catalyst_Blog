@@ -1,12 +1,12 @@
-import React from "react";
-import { Login as LoginComponent } from "../components";
+import { Container, Login as LoginComponent } from "../components";
 
 function Login() {
   return (
-
-     <LoginComponent />
- 
-   
+    <section className="py-12 sm:py-20">
+      <Container>
+        <LoginComponent />
+      </Container>
+    </section>
   );
 }
 

@@ -1,30 +1,62 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import databaseService from "../appwrite/dataBase";
-import storageService from "../appwrite/storage";
-import { Button, Container } from "../components";
-import parse from "html-react-parser";
 import { useSelector } from "react-redux";
 import { toast } from "react-toastify";
-
+import {
+  FiAlertCircle,
+  FiArrowLeft,
+  FiCheck,
+  FiClock,
+  FiEdit2,
+  FiHeadphones,
+  FiPause,
+  FiPlay,
+  FiShare2,
+  FiSquare,
+  FiTrash2,
+} from "react-icons/fi";
+import parse from "html-react-parser";
+import databaseService from "../appwrite/dataBase";
+import storageService from "../appwrite/storage";
+import useReadingProgress from "../hooks/useReadingProgress";
+import useTextToSpeech from "../hooks/useTextToSpeech";
+import {
+  formatPostDate,
+  getAuthorInitials,
+  getPostTags,
+  getPostText,
+  getReadingMinutes,
+} from "../utils/postUtils";
+import {
+  Badge,
+  Button,
+  Container,
+  Modal,
+  PostCard,
+  PostDetailSkeleton,
+} from "../components";
 
 export default function Post() {
   const { slug } = useParams();
   const navigate = useNavigate();
   const [post, setPost] = useState(null);
+  const [relatedPosts, setRelatedPosts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState(null);
+
   const userData = useSelector((state) => state.auth.userData);
   const isAuthor = post && userData ? post.userId === userData.$id : false;
 
-  // useEffect(() => {
-  //   if (slug) {
-  //     databaseService.getPost(slug).then((post) => {
-  //       if (post) setPost(post);
-  //       else navigate("/");
-  //     });
-  //   } else navigate("/");
-  // }, [slug, navigate]);
+  const { articleRef, progress, completed } = useReadingProgress({
+    postId: post?.$id,
+    userId: userData?.$id,
+    contentReady: Boolean(post),
+  });
+
+  const speech = useTextToSpeech(post ? getPostText(post.content) : "");
 
   useEffect(() => {
     if (!slug) {
@@ -33,13 +65,13 @@ export default function Post() {
     }
 
     setIsLoading(true);
-    setError(null); // Reset error state before fetching
+    setError(null);
 
     databaseService
       .getPost(slug)
-      .then((post) => {
-        if (post) {
-          setPost(post);
+      .then((fetchedPost) => {
+        if (fetchedPost) {
+          setPost(fetchedPost);
         } else {
           navigate("/");
         }
@@ -53,116 +85,423 @@ export default function Post() {
       });
   }, [slug, navigate]);
 
+  useEffect(() => {
+    if (!post) return;
+    databaseService
+      .getPosts()
+      .then((response) => {
+        const docs = response?.documents || [];
+        const others = docs.filter((item) => item.$id !== post.$id);
+        const sameCategory = others.filter(
+          (item) => item.category && item.category === post.category
+        );
+        const fallback = others.filter(
+          (item) => item.category !== post.category
+        );
+        setRelatedPosts([...sameCategory, ...fallback].slice(0, 3));
+      })
+      .catch(() => setRelatedPosts([]));
+  }, [post]);
 
   const deletePost = () => {
-    setIsLoading(true); // Start loading
+    setIsDeleting(true);
 
     databaseService
       .deletePost(post.$id)
       .then((status) => {
         if (status) {
-          // Delete the featured image from storage
           storageService.deleteFile(post.featuredImage);
-
-          // Show success toast notification
           toast.success("Post deleted successfully!");
-
-          // Navigate to the home page
+          setDeleteModalOpen(false);
           navigate("/");
         } else {
-          // Show error toast notification if deletion fails
           toast.error("Failed to delete the post. Please try again.", {
             position: "top-right",
             autoClose: 3000,
           });
         }
       })
-      .catch((error) => {
-        // Show error toast notification if there's an exception
+      .catch((err) => {
         toast.error("An error occurred while deleting the post.", {
           position: "top-right",
           autoClose: 3000,
         });
-        console.error("Error deleting post:", error);
+        console.error("Error deleting post:", err);
       })
       .finally(() => {
-        setIsLoading(false); // Stop loading regardless of success or failure
+        setIsDeleting(false);
       });
   };
 
+  const handleShare = async () => {
+    const shareUrl = window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: post?.title, url: shareUrl });
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(shareUrl);
+        setCopied(true);
+        toast.success("Article link copied to clipboard");
+        setTimeout(() => setCopied(false), 2000);
+      }
+    } catch {
+      // User cancelled native share
+    }
+  };
+
   if (isLoading) {
+    return <PostDetailSkeleton />;
+  }
+
+  if (error && !post) {
     return (
-      <div className="w-full h-[60vh] flex items-center justify-center">
-        <div className="w-16 h-16 border-4 border-dashed rounded-full animate-spin dark:border-violet-600">
+      <Container className="py-16">
+        <div
+          role="alert"
+          className="editorial-card mx-auto max-w-lg p-8 text-center space-y-4"
+        >
+          <FiAlertCircle className="mx-auto h-10 w-10 text-rose-500" />
+          <p className="text-base font-medium text-rose-600 dark:text-rose-400">
+            {error}
+          </p>
+          <Button variant="outline" onClick={() => navigate("/")}>
+            Back to Home
+          </Button>
         </div>
-      </div>
+      </Container>
     );
   }
 
-  return post ? (
-    <div className="p-5 sm:p-10 md:p-16 dark:bg-gray-800 dark:text-gray-100  text-gray-800">
-      <div className="flex flex-col max-w-3xl mx-auto overflow-hidden rounded pb-5">
-        <img
-          src={storageService.getFileView(post.featuredImage)}
-          alt={post.title}
-          className="w-full h-60 sm:h-96 dark:bg-gray-500 object-cover"
+  if (!post) return null;
+
+  const tags = getPostTags(post);
+  const readingMinutes = getReadingMinutes(post.content);
+
+  return (
+    <article className="w-full pb-16">
+      {/* Reading Progress Bar */}
+      <div
+        className="fixed left-0 right-0 top-0 z-[60] h-[3px] bg-transparent"
+        aria-label={`Reading progress: ${progress}%`}
+      >
+        <div
+          className="h-full bg-brand transition-[width] duration-150"
+          style={{ width: `${progress}%` }}
         />
       </div>
 
-      <div className="prose dark:prose-invert ">
-        <div className="w-full mb-6 flex flex-row">
-          <h1 className="text-2xl font-bold">{post.title}</h1>
-        </div>
+      {/* Article Header */}
+      <header className="pt-8 sm:pt-12 pb-8">
+        <Container className="max-w-4xl">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <Link
+              to="/all-posts"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-secondary hover:text-ink transition-colors"
+            >
+              <FiArrowLeft className="h-4 w-4" />
+              All articles
+            </Link>
 
-        <div className="w-full">{parse(post.content)}</div>
+            <div className="flex items-center gap-2">
+              {post.status === "inactive" && (
+                <Badge variant="warning" dot>
+                  Draft
+                </Badge>
+              )}
+              {post.category && (
+                <Link to="/" state={{ data: post.category }}>
+                  <Badge variant="brand" className="hover:opacity-85">
+                    {post.category}
+                  </Badge>
+                </Link>
+              )}
+            </div>
+          </div>
 
-        <div className="w-full mb-6 flex flex-row justify-between ">
-          <p className=" dark:text-violet-400  text-violet-600">
-            Created By : &nbsp;{" "}
-            <span className="hover:underline text-gray-800 dark:text-gray-400">
-              {post.userName}
-            </span>
-          </p>
+          <h1 className="font-serif text-3xl sm:text-5xl font-bold tracking-tight text-ink leading-[1.14]">
+            {post.title}
+          </h1>
 
-          {isAuthor && (
-            <div className="inline-flex items-center w-24 justify-between p-2 m-2 ">
-              <Link to={`/edit-post/${post.$id}`}>
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  xmlns:xlink="http://www.w3.org/1999/xlink"
-                  version="1.1"
-                  id="mdi-file-document-edit-outline"
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  className=" dark:text-violet-400 text-violet-600 hover:text-green-600 hover:dark:text-green-400"
-                >
-                  <path
-                    d="M8,12H16V14H8V12M10,20H6V4H13V9H18V12.1L20,10.1V8L14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H10V20M8,18H12.1L13,17.1V16H8V18M20.2,13C20.3,13 20.5,13.1 20.6,13.2L21.9,14.5C22.1,14.7 22.1,15.1 21.9,15.3L20.9,16.3L18.8,14.2L19.8,13.2C19.9,13.1 20,13 20.2,13M20.2,16.9L14.1,23H12V20.9L18.1,14.8L20.2,16.9Z"
-                    fill="currentColor"
-                  ></path>
-                </svg>
-              </Link>
+          {/* Author & Metadata Bar */}
+          <div className="mt-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-line">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand text-sm font-semibold">
+                {getAuthorInitials(post.userName)}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-ink">
+                    {post.userName || "Anonymous"}
+                  </span>
+                  {isAuthor && <Badge variant="neutral">Author</Badge>}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-muted">
+                  <span>{formatPostDate(post.$createdAt)}</span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <FiClock className="h-3.5 w-3.5" />
+                    {readingMinutes} min read
+                  </span>
+                  <span>·</span>
+                  <span className="text-brand font-medium">
+                    {progress}% read{completed ? " · Completed" : ""}
+                  </span>
+                </div>
+              </div>
+            </div>
 
-              <button>
-                <svg
-                  version="1.1"
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  className="svg-icon text-violet-600 dark:text-violet-400 hover:text-red-600 hover:dark:text-red-400" // Tailwind CSS classes for text color
-                  onClick={deletePost}
-                >
-                  <path
-                    d="M15,16H19V18H15V16M15,8H22V10H15V8M15,12H21V14H15V12M11,10V18H5V10H11M13,8H3V18A2,2 0 0,0 5,20H11A2,2 0 0,0 13,18V8M14,5H11L10,4H6L5,5H2V7H14V5Z"
-                    fill="currentColor"
-                  ></path>
-                </svg>
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleShare}
+              >
+                {copied ? (
+                  <>
+                    <FiCheck className="h-3.5 w-3.5 text-emerald-500" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <FiShare2 className="h-3.5 w-3.5" />
+                    Share
+                  </>
+                )}
+              </Button>
+
+              {isAuthor && (
+                <>
+                  <Link to={`/edit-post/${post.$id}`}>
+                    <Button type="button" variant="secondary" size="sm">
+                      <FiEdit2 className="h-3.5 w-3.5" />
+                      Edit
+                    </Button>
+                  </Link>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setDeleteModalOpen(true)}
+                    className="text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                  >
+                    <FiTrash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </Container>
+      </header>
+
+      {/* Featured Image */}
+      {post.featuredImage && (
+        <Container className="max-w-4xl mb-8">
+          <div className="overflow-hidden rounded-2xl border border-line bg-subtle shadow-card">
+            <img
+              src={storageService.getFileView(post.featuredImage)}
+              alt={post.title}
+              className="w-full max-h-[520px] object-cover"
+            />
+          </div>
+        </Container>
+      )}
+
+      {/* Text-to-Speech Audio Player */}
+      <Container className="max-w-3xl mb-10">
+        <div className="editorial-card p-4 sm:p-5 bg-surface">
+          {!speech.supported ? (
+            <p className="text-sm text-ink-secondary flex items-center gap-2">
+              <FiHeadphones className="h-4 w-4 text-ink-muted" />
+              Text-to-speech is not available in this browser.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                    <FiHeadphones className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-ink">
+                      Listen to article
+                    </p>
+                    <p
+                      className="text-xs text-ink-muted capitalize"
+                      aria-live="polite"
+                    >
+                      {speech.status === "idle" ? "Ready" : speech.status}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={speech.play}
+                  >
+                    <FiPlay className="h-3.5 w-3.5" />
+                    Play
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={speech.pause}
+                  >
+                    <FiPause className="h-3.5 w-3.5" />
+                    Pause
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={speech.stop}
+                  >
+                    <FiSquare className="h-3.5 w-3.5" />
+                    Stop
+                  </Button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-line text-xs text-ink-secondary">
+                <label className="inline-flex items-center gap-2">
+                  <span className="font-medium text-ink-muted">Speed</span>
+                  <select
+                    value={speech.rate}
+                    onChange={(event) =>
+                      speech.setRate(Number(event.target.value))
+                    }
+                    className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs text-ink focus:border-brand focus:outline-none"
+                  >
+                    <option value="0.75">0.75x</option>
+                    <option value="1">1x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2x</option>
+                  </select>
+                </label>
+
+                {speech.voices.length > 0 && (
+                  <label className="inline-flex items-center gap-2 min-w-0">
+                    <span className="font-medium text-ink-muted">Voice</span>
+                    <select
+                      value={speech.voiceName}
+                      onChange={(event) =>
+                        speech.setVoiceName(event.target.value)
+                      }
+                      className="max-w-[220px] truncate rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs text-ink focus:border-brand focus:outline-none"
+                    >
+                      {speech.voices.map((voice) => (
+                        <option
+                          key={`${voice.name}-${voice.lang}`}
+                          value={voice.name}
+                        >
+                          {voice.name} ({voice.lang})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
             </div>
           )}
         </div>
-      </div>
-    </div>
-  ) : null;
+      </Container>
+
+      {/* Main Long-Form Editorial Content */}
+      <Container className="max-w-3xl">
+        <div ref={articleRef} className="editorial-prose">
+          {parse(post.content)}
+        </div>
+
+        {/* Tags */}
+        {tags.length > 0 && (
+          <div className="mt-10 pt-6 border-t border-line flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted mr-1">
+              Tags:
+            </span>
+            {tags.map((tag) => (
+              <Badge key={tag} variant="neutral">
+                #{tag}
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        {/* Author Attribution Card */}
+        <div className="mt-12 editorial-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-subtle/40">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand text-base font-semibold">
+              {getAuthorInitials(post.userName)}
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-wider font-semibold text-ink-muted">
+                Written by
+              </p>
+              <p className="text-base font-semibold text-ink">
+                {post.userName || "Anonymous"}
+              </p>
+              <p className="text-xs text-ink-secondary">
+                Published on {formatPostDate(post.$createdAt)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={handleShare}>
+              <FiShare2 className="h-3.5 w-3.5" />
+              Share article
+            </Button>
+            {isAuthor && (
+              <Link to={`/edit-post/${post.$id}`}>
+                <Button size="sm">
+                  <FiEdit2 className="h-3.5 w-3.5" />
+                  Edit post
+                </Button>
+              </Link>
+            )}
+          </div>
+        </div>
+      </Container>
+
+      {/* Related Articles */}
+      {relatedPosts.length > 0 && (
+        <section className="mt-16 pt-12 border-t border-line">
+          <Container className="max-w-6xl space-y-6">
+            <div className="flex items-center justify-between">
+              <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+                More from Catalyst
+              </h2>
+              <Link
+                to="/all-posts"
+                className="text-sm font-medium text-brand hover:underline underline-offset-4"
+              >
+                Explore all
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {relatedPosts.map((item) => (
+                <PostCard key={item.$id} {...item} />
+              ))}
+            </div>
+          </Container>
+        </section>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        isOpen={deleteModalOpen}
+        onClose={() => setDeleteModalOpen(false)}
+        title="Delete article?"
+        description={`Are you sure you want to delete "${post.title}"? This action permanently removes the article and its cover image and cannot be undone.`}
+        confirmLabel={isDeleting ? "Deleting..." : "Delete article"}
+        confirmVariant="danger"
+        onConfirm={deletePost}
+        loading={isDeleting}
+      />
+    </article>
+  );
 }

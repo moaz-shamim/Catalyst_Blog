@@ -1,292 +1,323 @@
 import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
+import { Link, useNavigate } from "react-router-dom";
+import { useSelector } from "react-redux";
+import { toast } from "react-toastify";
+import {
+  FiArrowLeft,
+  FiImage,
+  FiSave,
+  FiSend,
+  FiSettings,
+  FiUploadCloud,
+} from "react-icons/fi";
 import databaseService from "../../appwrite/dataBase";
 import storageService from "../../appwrite/storage";
-import { useNavigate } from "react-router-dom";
-import { useSelector } from "react-redux";
-import { Button, Input, RTE, Select } from "../";
-import { toast } from "react-toastify";
+import { CATEGORIES } from "../../utils/postUtils";
+import { Badge, Button, Input, RTE, Select, SkeletonBox } from "../";
 
 export default function PostForm({ post }) {
   const navigate = useNavigate();
   const userData = useSelector((state) => state.auth.userData);
-  const [isLoading, setIsLoading] = useState(false); // Add loading state
-  const [isInitializing, setIsInitializing] = useState(true); // For initial load
+  const [isLoading, setIsLoading] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(true);
+  const [imagePreview, setImagePreview] = useState(null);
 
-  // console.log(userData);
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    control,
+    getValues,
+    reset,
+    formState: { errors },
+  } = useForm({
+    defaultValues: {
+      title: post?.title || "",
+      slug: post?.$id || "",
+      content: post?.content || "",
+      status: post?.status || "active",
+      category: post?.category || "Web Tech",
+    },
+  });
 
-  const { register, handleSubmit, watch, setValue, control, getValues , reset } =
-    useForm({
-      defaultValues: {
-        title: post?.title || "",
-        slug: post?.$id || "",
-        content: post?.content || "",
-        status: post?.status || "active",
-        category: post?.category || "Information Technology",
-      },
-    });
+  const watchedImage = watch("image");
 
-  // const submit = async (data) => {
-  //   // console.log(data);
-  //   if (post) {
-  //     const file = data.image[0]
-  //       ? await storageService.uploadFile(data.image[0])
-  //       : null;
-
-  //     if (file) {
-  //       storageService.deleteFile(post.featuredImage);
-  //     }
-
-  //     const dbPost = await databaseService.updatePost(post.$id, {
-  //       ...data,
-  //       featuredImage: file ? file.$id : undefined,
-  //     });
-
-  //     // console.log(dbPost);
-  //     if (dbPost) {
-  //       navigate(`/post/${dbPost.$id}`);
-  //     }
-  //   } else {
-  //     const file = await storageService.uploadFile(data.image[0]);
-
-  //     if (file) {
-  //       const fileId = file.$id;
-  //       data.featuredImage = fileId;
-
-  //       const dbPost = await databaseService.createPost({
-  //         ...data,
-  //         userId: userData.$id,
-  //         userName: userData.name,
-  //       });
-        
-  //       console.log("SinglePost",dbPost);
-        
-
-  //       if (dbPost) {
-  //         navigate(`/post/${dbPost.$id}`);
-  //         // console.log(dbPost);
-  //       }
-  //     }
-  //   }
-  // };
+  useEffect(() => {
+    if (watchedImage && watchedImage[0]) {
+      const url = URL.createObjectURL(watchedImage[0]);
+      setImagePreview(url);
+      return () => URL.revokeObjectURL(url);
+    }
+    setImagePreview(null);
+    return undefined;
+  }, [watchedImage]);
 
   const submit = async (data) => {
     try {
       setIsLoading(true);
       if (post) {
-      const file = data.image[0]
-        ? await storageService.uploadFile(data.image[0])
-        : null;
+        const file = data.image?.[0]
+          ? await storageService.uploadFile(data.image[0])
+          : null;
 
-      if (file) {
-        storageService.deleteFile(post.featuredImage);
-      }
+        if (file) {
+          storageService.deleteFile(post.featuredImage);
+        }
 
-      const dbPost = await databaseService.updatePost(post.$id, {
-        ...data,
-        featuredImage: file ? file.$id : undefined,
-      });
+        const dbPost = await databaseService.updatePost(post.$id, {
+          ...data,
+          featuredImage: file ? file.$id : undefined,
+        });
 
-      if (dbPost) {
-        toast.success("Post Updated successfully");
-        navigate(`/post/${dbPost.$id}`);
-      }
+        if (dbPost) {
+          toast.success("Post Updated successfully");
+          navigate(`/post/${dbPost.$id}`);
+        } else {
+          toast.error("Failed to update post. Please try again.");
+        }
       } else {
         const file = await storageService.uploadFile(data.image[0]);
-        
+
         if (file) {
           const fileId = file.$id;
           data.featuredImage = fileId;
-          
-          const dbPost = await databaseService.createPost({...data,userId: userData.$id,userName: userData.name,});
+
+          const dbPost = await databaseService.createPost({
+            ...data,
+            userId: userData.$id,
+            userName: userData.name,
+          });
 
           if (dbPost) {
-           toast.success("Post created successfully!");
+            toast.success("Post created successfully!");
             navigate(`/post/${dbPost.$id}`);
+          } else {
+            toast.error("Failed to create post. Please try again.");
           }
+        } else {
+          toast.error("Failed to upload featured image.");
         }
       }
     } catch (error) {
       console.error("Submission error:", error);
+      toast.error("An error occurred while saving your post.");
     } finally {
       setIsLoading(false);
     }
   };
 
-
   const slugTransform = useCallback((value) => {
-    if (value && typeof value === "string")
+    if (value && typeof value === "string") {
       return value
         .trim()
         .toLowerCase()
         .replace(/[^a-zA-Z\d\s]+/g, "-")
         .replace(/\s/g, "-");
-
+    }
     return "";
   }, []);
 
   useEffect(() => {
     const subscription = watch((value, { name }) => {
-      if (name === "title") {
+      if (name === "title" && !post) {
         setValue("slug", slugTransform(value.title), { shouldValidate: true });
       }
     });
 
     return () => subscription.unsubscribe();
-  }, [watch, slugTransform, setValue]);
+  }, [watch, slugTransform, setValue, post]);
 
-   // Handle initial data load for edit mode
-   useEffect(() => {
+  useEffect(() => {
     if (post) {
-      // If post prop exists, reset form with fetched data
       reset({
         title: post.title,
         slug: post.$id,
         content: post.content,
         status: post.status,
-        category: post.category,
+        category: post.category || "Web Tech",
       });
     }
-    setIsInitializing(false); // Always set to false after initial setup
+    setIsInitializing(false);
   }, [post, reset]);
 
-  // useEffect(() => {
-  //   if (post === undefined) return; // Wait until `post` is defined
-  
-  //   reset({
-  //     title: post?.title || "",
-  //     slug: post?.$id || "",
-  //     content: post?.content || "",
-  //     status: post?.status || "active",
-  //     category: post?.category || "Information Technology",
-  //   });
-  
-  //   setTimeout(() => setIsInitializing(false), 100); // Slight delay to ensure UI updates
-  // }, [post, reset]);
+  if (isInitializing) {
+    return (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-8 space-y-5">
+          <SkeletonBox className="h-12 w-full" />
+          <SkeletonBox className="h-12 w-full" />
+          <SkeletonBox className="h-[460px] w-full" />
+        </div>
+        <div className="lg:col-span-4 space-y-5">
+          <SkeletonBox className="h-80 w-full" />
+        </div>
+      </div>
+    );
+  }
 
-    // Loading state for initial component mount
-    if (isInitializing) {
-      return (
-        <div className="w-full h-[60vh] flex items-center justify-center">
-      <div className="w-16 h-16 border-4 border-dashed rounded-full animate-spin dark:border-violet-600"></div>      </div>
-      );
-    }
-
+  const existingImageSrc = post?.featuredImage
+    ? storageService.getFileView(post.featuredImage)
+    : null;
+  const activePreviewSrc = imagePreview || existingImageSrc;
 
   return (
-    <section className=" dark:bg-gray-800  dark:text-gray-5 ">
-      <form
-        onSubmit={handleSubmit(submit)}
-        className="flex flex-col mx-auto space-y-12  dark:text-white text-gray-800"
-      >
-        <fieldset className="grid grid-cols-2 gap-6  rounded-md shadow-sm dark:bg-gray-900 bg-gray-50 ">
-          <div className="grid grid-cols-6 gap-4 col-span-full lg:col-span-3 ">
-            <div className="col-span-full sm:col-span-3">
-              <Input
-                label="Title :"
-                placeholder="Title"
-                className="mb-4 text-black"
-                {...register("title", { required: true })}
-              />
-            </div>
-            <div className="col-span-full sm:col-span-3">
-              <Input
-                label="Slug :"
-                placeholder="Slug"
-                className="mb-4 text-black"
-                {...register("slug", { required: true })}
-                onInput={(e) => {
+    <form onSubmit={handleSubmit(submit)} className="space-y-6" noValidate>
+      {/* Editor Top Action Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-line pb-6">
+        <div className="space-y-1.5">
+          <Link
+            to={post ? `/post/${post.$id}` : "/dashboard"}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary hover:text-ink transition-colors"
+          >
+            <FiArrowLeft className="h-3.5 w-3.5" />
+            {post ? "Back to article" : "Back to dashboard"}
+          </Link>
+          <div className="flex items-center gap-2.5">
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+              {post ? "Edit Article" : "Write New Article"}
+            </h1>
+            <Badge variant={post ? "warning" : "brand"}>
+              {post ? "Editing" : "New Draft"}
+            </Badge>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate(-1)}
+            disabled={isLoading}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" loading={isLoading}>
+            {post ? (
+              <>
+                <FiSave className="h-4 w-4" />
+                {isLoading ? "Updating..." : "Update Article"}
+              </>
+            ) : (
+              <>
+                <FiSend className="h-4 w-4" />
+                {isLoading ? "Publishing..." : "Publish Article"}
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
+
+      {/* Main Two-Column Editor Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* Left: Primary Writing Surface */}
+        <div className="lg:col-span-8 space-y-6">
+          <div className="editorial-card p-5 sm:p-6 space-y-5">
+            <Input
+              label="Article Title"
+              placeholder="Give your story a clear, compelling title..."
+              className="text-base font-medium"
+              error={errors.title?.message}
+              {...register("title", { required: "Title is required" })}
+            />
+
+            <Input
+              label="URL Slug"
+              placeholder="article-url-slug"
+              className="font-mono text-xs sm:text-sm"
+              readOnly={Boolean(post)}
+              hint={
+                post
+                  ? "Article slug is locked after creation."
+                  : "Auto-generated from title. Used as the unique article URL."
+              }
+              error={errors.slug?.message}
+              {...register("slug", { required: "Slug is required" })}
+              onInput={(e) => {
+                if (!post) {
                   setValue("slug", slugTransform(e.currentTarget.value), {
                     shouldValidate: true,
                   });
-                }}
-              />
+                }
+              }}
+            />
+
+            <RTE
+              label="Article Content"
+              name="content"
+              control={control}
+              defaultValue={getValues("content")}
+            />
+          </div>
+        </div>
+
+        {/* Right: Publishing Sidebar */}
+        <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-24">
+          <div className="editorial-card p-5 sm:p-6 space-y-5">
+            <div className="flex items-center gap-2 pb-3 border-b border-line">
+              <FiSettings className="h-4 w-4 text-brand" />
+              <h2 className="text-sm font-semibold text-ink">
+                Publishing Settings
+              </h2>
             </div>
 
-            <div className="col-span-full sm:col-span-3">
-              <label for="Category">Category:</label>
+            <Select
+              label="Visibility Status"
+              options={[
+                { value: "active", label: "Active (Published)" },
+                { value: "inactive", label: "Inactive (Draft)" },
+              ]}
+              {...register("status", { required: true })}
+            />
 
-              <Select
-                options={[
-                  "Web Tech",
-                  "Tech & Gadgets",
-                  "Science & Innovation",
-                  "Personal Finance",
-                  "Arts & Culture",
-                  "Travel Dest",
-                  "Other",
-                ]}
-                className="mb-4"
-                name="Category"
-                {...register("category", { required: true })}
-              />
+            <Select
+              label="Topic Category"
+              options={CATEGORIES}
+              {...register("category", { required: true })}
+            />
+          </div>
+
+          <div className="editorial-card p-5 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2 pb-3 border-b border-line">
+              <FiImage className="h-4 w-4 text-brand" />
+              <h2 className="text-sm font-semibold text-ink">
+                Cover Image
+              </h2>
             </div>
 
-            <div className="col-span-full sm:col-span-3">
-              <label for="Status">Status:</label>
-              <Select
-                options={["active", "inactive"]}
-                className="mb-4"
-                name="Status"
-                {...register("status", { required: true })}
-              />
-            </div>
-
-            <div className="col-span-full sm:col-span-3">
-              <Input
-                label="Featured Image :"
-                type="file"
-                className="mb-4"
-                accept="image/png, image/jpg, image/jpeg, image/gif image/webp"
-                {...register("image", { required: !post })}
-              />
-            </div>
-
-            {post && (
-              <div className="col-span-full sm:col-span-3 mb-4">
+            {activePreviewSrc ? (
+              <div className="overflow-hidden rounded-xl border border-line bg-subtle">
                 <img
-                  src={storageService.getFileView(post.featuredImage)}
-                  alt={post.title}
-                  className="rounded-lg"
+                  src={activePreviewSrc}
+                  alt={post?.title || "Cover preview"}
+                  className="aspect-[16/10] w-full object-cover"
                 />
+              </div>
+            ) : (
+              <div className="flex aspect-[16/10] w-full flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-subtle/50 p-4 text-center">
+                <FiUploadCloud className="h-7 w-7 text-ink-muted mb-2" />
+                <p className="text-xs font-medium text-ink-secondary">
+                  Upload a 16:10 cover image
+                </p>
+                <p className="text-[11px] text-ink-muted mt-0.5">
+                  PNG, JPG, JPEG, GIF or WebP
+                </p>
               </div>
             )}
 
-            <div className="col-span-full">
-              <RTE
-                label="Content :"
-                name="content"
-                control={control}
-                defaultValue={getValues("content")}
-              />
-            </div>
-
-            {/* <Button
-              type="submit"
-              bgColor={post ? "bg-green-500" : undefined}
-              className="col-span-full sm:col-span-1 mb-4  dark:bg-violet-400 dark:text-gray-800 dark:divide-gray-700"
-            >
-              {post ? "Update" : "Submit"}
-            </Button> */}
-            <Button
-              type="submit"
-              bgColor={post ? "bg-green-500" : undefined}
-              className="col-span-full sm:col-span-1 mb-4  dark:bg-violet-400 dark:text-gray-800 dark:divide-gray-700"
-            >
-              {isLoading ? (
-            <div className="flex items-center justify-center gap-2">
-              <div className="animate-spin rounded-full h-4 w-4 border-2 border-t-transparent border-white"></div>
-              {post ? "Updating..." : "Submitting..."}
-            </div>
-                ) : post ? (
-                  "Update"
-                ) : (
-                  "Submit"
-                )}
-            </Button>
+            <Input
+              label={post ? "Replace Cover Image (optional)" : "Upload Cover Image"}
+              type="file"
+              accept="image/png, image/jpg, image/jpeg, image/gif, image/webp"
+              error={errors.image?.message}
+              {...register("image", {
+                required: !post ? "Cover image is required" : false,
+              })}
+            />
           </div>
-        </fieldset>
-      </form>
-    </section>
+        </aside>
+      </div>
+    </form>
   );
 }

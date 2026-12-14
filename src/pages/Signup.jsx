@@ -1,14 +1,13 @@
-import React from "react";
-import { Signup as SignupComponent } from "../components";
+import { Container, Signup as SignupComponent } from "../components";
 
 function Signup() {
   return (
-    
-      <SignupComponent />
-    
+    <section className="py-12 sm:py-20">
+      <Container>
+        <SignupComponent />
+      </Container>
+    </section>
   );
 }
 
 export default Signup;
-
-
