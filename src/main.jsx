@@ -14,6 +14,8 @@ import AllPosts from "./pages/AllPosts.jsx";
 import Post from "./pages/Post.jsx";
 import EditPost from "./pages/EditPost.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
+import AuthorWorkspace from "./pages/AuthorWorkspace.jsx";
+import AuthCallback from "./pages/AuthCallback.jsx";
 
 const router = createBrowserRouter([
   {
@@ -69,8 +71,20 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: "/workspace",
+        element: (
+          <AuthLayout authentication>
+            <AuthorWorkspace />
+          </AuthLayout>
+        ),
+      },
+      {
         path: "/post/:slug",
         element: <Post />,
+      },
+      {
+        path: "/auth/callback",
+        element: <AuthCallback />,
       },
     ],
   },

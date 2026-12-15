@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
+  FiBriefcase,
   FiChevronDown,
   FiEdit3,
   FiGrid,
@@ -14,10 +15,11 @@ import {
 import { toast } from "react-toastify";
 import authService from "../../appwrite/authentiation";
 import { logout } from "../../slices/authentication/authSlice";
-import { CATEGORIES, getAuthorInitials } from "../../utils/postUtils";
+import { CATEGORIES } from "../../utils/postUtils";
 import ThemeBtn from "../ThemeBtn";
 import Container from "../container/Container";
 import DropdownMenu from "../ui/DropdownMenu";
+import UserAvatar from "../ui/UserAvatar";
 import Button from "../Button";
 
 export default function Header() {
@@ -31,11 +33,14 @@ export default function Header() {
 
   const activeCategory = location.pathname === "/" ? location.state?.data || "" : "";
 
-  const logoutHandler = () => {
-    authService.logout().then(() => {
-      dispatch(logout());
-      toast.success("Signed out successfully");
-      setMobileMenuOpen(false);
+  const logoutHandler = async () => {
+    await authService.logout();
+    dispatch(logout());
+    toast.success("Signed out successfully");
+    setMobileMenuOpen(false);
+    navigate("/login?logged_out=1", {
+      replace: true,
+      state: { loggedOut: true },
     });
   };
 
@@ -47,6 +52,7 @@ export default function Header() {
     { name: "Home", slug: "/", active: true },
     { name: "Explore", slug: "/all-posts", active: true },
     { name: "Dashboard", slug: "/dashboard", active: authStatus },
+    { name: "Workspace", slug: "/workspace", active: authStatus },
   ];
 
   const handleCategorySelect = (category) => {
@@ -188,9 +194,11 @@ export default function Header() {
                       aria-label="Open account menu"
                       className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface pl-1.5 pr-2.5 py-1 hover:border-line-strong hover:bg-subtle transition-colors"
                     >
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-soft text-brand text-xs font-semibold">
-                        {getAuthorInitials(userData?.name)}
-                      </span>
+                      <UserAvatar
+                        src={userData?.avatarUrl}
+                        name={userData?.name}
+                        size="xs"
+                      />
                       <span className="hidden lg:inline-block max-w-[110px] truncate text-sm font-medium text-ink">
                         {userData?.name}
                       </span>
@@ -214,6 +222,13 @@ export default function Header() {
                   >
                     <FiGrid className="h-4 w-4" />
                     <span>Dashboard</span>
+                  </Link>
+                  <Link
+                    to="/workspace"
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-ink-secondary hover:bg-subtle hover:text-ink transition-colors"
+                  >
+                    <FiBriefcase className="h-4 w-4" />
+                    <span>Author Workspace</span>
                   </Link>
                   <Link
                     to="/add-post"
@@ -367,9 +382,11 @@ export default function Header() {
             ) : (
               <div className="border-t border-line pt-3 flex items-center justify-between px-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand text-xs font-semibold">
-                    {getAuthorInitials(userData?.name)}
-                  </span>
+                  <UserAvatar
+                    src={userData?.avatarUrl}
+                    name={userData?.name}
+                    size="sm"
+                  />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-ink">
                       {userData?.name}

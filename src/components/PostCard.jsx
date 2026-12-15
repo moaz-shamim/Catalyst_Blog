@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { FiArrowUpRight, FiClock } from "react-icons/fi";
+import {
+  FiArrowUpRight,
+  FiClock,
+  FiEye,
+  FiHeart,
+  FiMessageSquare,
+} from "react-icons/fi";
 import storageService from "../appwrite/storage";
 import {
   formatPostDate,
@@ -23,11 +29,15 @@ export default function PostCard({
   tags,
   tag,
   showStatus = false,
+  likesCount,
+  commentsCount,
+  viewsCount,
 }) {
   const [imgError, setImgError] = useState(false);
   const excerpt = getPostText(content);
   const readingMinutes = getReadingMinutes(content);
   const postTags = getPostTags({ tags, tag }).slice(0, 2);
+  const hasEngagement = likesCount !== undefined || commentsCount !== undefined || viewsCount !== undefined;
 
   return (
     <Link
@@ -92,6 +102,29 @@ export default function PostCard({
                 #{item}
               </span>
             ))}
+          </div>
+        )}
+
+        {hasEngagement && (
+          <div className="mt-3 flex items-center gap-3 text-[11px] text-ink-muted">
+            {viewsCount !== undefined && (
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <FiEye className="h-3.5 w-3.5" />
+                {viewsCount}
+              </span>
+            )}
+            {likesCount !== undefined && (
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <FiHeart className="h-3.5 w-3.5" />
+                {likesCount}
+              </span>
+            )}
+            {commentsCount !== undefined && (
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <FiMessageSquare className="h-3.5 w-3.5" />
+                {commentsCount}
+              </span>
+            )}
           </div>
         )}
 

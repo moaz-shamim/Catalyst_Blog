@@ -35,19 +35,20 @@ export class DataBaseService {
   }
 
   // Update Post Service Method
-  async updatePost(slug, { title, content, featuredImage, status,category }) {
+  async updatePost(slug, { title, content, featuredImage, status, category }) {
     try {
+      const payload = {};
+      if (title !== undefined) payload.title = title;
+      if (content !== undefined) payload.content = content;
+      if (featuredImage !== undefined) payload.featuredImage = featuredImage;
+      if (status !== undefined) payload.status = status;
+      if (category !== undefined) payload.category = category;
+
       return await this.databases.updateDocument(
         conf.appwriteDatabaseId,
         conf.appwriteCollectionId,
         slug,
-        {
-          title,
-          content,
-          featuredImage,
-          status,
-          category,
-        }
+        payload
       );
     } catch (error) {
       console.log("Appwrite Service :: updatePost :: error", error);
@@ -85,13 +86,46 @@ export class DataBaseService {
 
   async getPosts(queries = [ Query.equal("status", "active"), Query.limit(100) ] ) {
     try {
+      const effectiveQueries =
+        Array.isArray(queries) && queries.length === 0
+          ? [Query.limit(100)]
+          : queries;
       return await this.databases.listDocuments(
         conf.appwriteDatabaseId,
         conf.appwriteCollectionId,
-        queries
+        effectiveQueries
       );
     } catch (error) {
       console.log("Appwrite Service :: getPosts :: error", error);
+      return false;
+    }
+  }
+
+  async getAllPosts(baseQueries = []) {
+    try {
+      const documents = [];
+      const pageSize = 100;
+      let offset = 0;
+      let hasMore = true;
+
+      while (hasMore) {
+        const response = await this.databases.listDocuments(
+          conf.appwriteDatabaseId,
+          conf.appwriteCollectionId,
+          [...baseQueries, Query.limit(pageSize), Query.offset(offset)]
+        );
+        const batch = response?.documents || [];
+        documents.push(...batch);
+        if (batch.length < pageSize || documents.length >= (response?.total || 0)) {
+          hasMore = false;
+        } else {
+          offset += pageSize;
+        }
+      }
+
+      return { total: documents.length, documents };
+    } catch (error) {
+      console.log("Appwrite Service :: getAllPosts :: error", error);
       return false;
     }
   }

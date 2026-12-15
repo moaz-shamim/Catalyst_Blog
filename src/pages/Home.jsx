@@ -11,6 +11,7 @@ import {
 } from "react-icons/fi";
 import databaseService from "../appwrite/dataBase";
 import storageService from "../appwrite/storage";
+import engagementService from "../services/engagementService";
 import {
   Badge,
   Button,
@@ -29,6 +30,7 @@ import {
 
 export default function Home() {
   const [posts, setPosts] = useState([]);
+  const [engagementMap, setEngagementMap] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [heroSearch, setHeroSearch] = useState("");
   const userStatus = useSelector((state) => state.auth.status);
@@ -45,10 +47,19 @@ export default function Home() {
   useEffect(() => {
     setIsLoading(true);
     databaseService
-      .getPosts([])
+      .getAllPosts()
       .then((response) => {
         if (response?.documents) {
           setPosts(response.documents);
+          const publishedIds = response.documents
+            .filter((p) => p.status !== "inactive")
+            .map((p) => p.$id);
+          if (publishedIds.length > 0) {
+            engagementService
+              .getEngagementSummaries(publishedIds)
+              .then((res) => setEngagementMap(res?.summaries || {}))
+              .catch(() => setEngagementMap({}));
+          }
         } else {
           setPosts([]);
         }
@@ -385,9 +396,18 @@ export default function Home() {
             </div>
 
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {latestPosts.map((post) => (
-                <PostCard key={post.$id} {...post} />
-              ))}
+              {latestPosts.map((post) => {
+                const stats = engagementMap[post.$id];
+                return (
+                  <PostCard
+                    key={post.$id}
+                    {...post}
+                    likesCount={stats?.likesCount}
+                    commentsCount={stats?.commentsCount}
+                    viewsCount={stats?.viewsCount}
+                  />
+                );
+              })}
             </div>
           </section>
         )}

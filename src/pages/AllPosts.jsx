@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { FiAlertCircle, FiRotateCcw, FiSearch, FiSliders, FiX } from "react-icons/fi";
 import databaseService from "../appwrite/dataBase";
+import engagementService from "../services/engagementService";
 import { filterAndSortPosts } from "../utils/postUtils";
 import {
   Badge,
@@ -22,6 +23,7 @@ export default function AllPosts() {
   const initialQuery = location.state?.search || "";
 
   const [posts, setPosts] = useState([]);
+  const [engagementMap, setEngagementMap] = useState({});
   const [filters, setFilters] = useState({
     ...initialFilters,
     search: initialQuery,
@@ -43,10 +45,20 @@ export default function AllPosts() {
     setIsLoading(true);
     setError("");
     databaseService
-      .getPosts()
+      .getAllPosts()
       .then((response) => {
-        setPosts(response?.documents || []);
-        if (!response) setError("Unable to load posts. Please try again.");
+        const docs = (response?.documents || []).filter(
+          (p) => p.status !== "inactive"
+        );
+        setPosts(docs);
+        if (!response) {
+          setError("Unable to load posts. Please try again.");
+        } else if (docs.length > 0) {
+          engagementService
+            .getEngagementSummaries(docs.map((p) => p.$id))
+            .then((res) => setEngagementMap(res?.summaries || {}))
+            .catch(() => setEngagementMap({}));
+        }
       })
       .catch(() => setError("Unable to load posts. Please try again."))
       .finally(() => setIsLoading(false));
@@ -257,9 +269,18 @@ export default function AllPosts() {
         ) : (
           <>
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {paginatedPosts.map((post) => (
-                <PostCard key={post.$id} {...post} />
-              ))}
+              {paginatedPosts.map((post) => {
+                const stats = engagementMap[post.$id];
+                return (
+                  <PostCard
+                    key={post.$id}
+                    {...post}
+                    likesCount={stats?.likesCount}
+                    commentsCount={stats?.commentsCount}
+                    viewsCount={stats?.viewsCount}
+                  />
+                );
+              })}
             </div>
 
             <Pagination

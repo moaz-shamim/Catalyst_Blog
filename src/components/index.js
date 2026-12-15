@@ -17,6 +17,11 @@ import Modal from "./ui/Modal";
 import Pagination from "./ui/Pagination";
 import EmptyState from "./ui/EmptyState";
 import DropdownMenu from "./ui/DropdownMenu";
+import ScrollToTopButton from "./ui/ScrollToTopButton";
+import UserAvatar from "./ui/UserAvatar";
+import LikeButton from "./engagement/LikeButton";
+import CommentSection from "./engagement/CommentSection";
+import ActivityFeed from "./engagement/ActivityFeed";
 import {
   SkeletonBox,
   PostCardSkeleton,
@@ -44,6 +49,11 @@ export {
   Pagination,
   EmptyState,
   DropdownMenu,
+  ScrollToTopButton,
+  UserAvatar,
+  LikeButton,
+  CommentSection,
+  ActivityFeed,
   SkeletonBox,
   PostCardSkeleton,
   PostDetailSkeleton,

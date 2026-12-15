@@ -1,12 +1,11 @@
-import { Container, Signup as SignupComponent } from "../components";
+import AuthShell from "../components/auth/AuthShell";
+import { Signup as SignupComponent } from "../components";
 
 function Signup() {
   return (
-    <section className="py-12 sm:py-20">
-      <Container>
-        <SignupComponent />
-      </Container>
-    </section>
+    <AuthShell>
+      <SignupComponent />
+    </AuthShell>
   );
 }
 

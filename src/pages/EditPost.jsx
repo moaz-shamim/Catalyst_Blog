@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { useSelector } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
+import { toast } from "react-toastify";
 import databaseService from "../appwrite/dataBase";
 import { Container, PostForm, SkeletonBox } from "../components";
 
@@ -8,6 +10,7 @@ function EditPost() {
   const [isLoading, setIsLoading] = useState(true);
   const { slug } = useParams();
   const navigate = useNavigate();
+  const userData = useSelector((state) => state.auth.userData);
 
   useEffect(() => {
     if (slug) {
@@ -15,17 +18,20 @@ function EditPost() {
       databaseService
         .getPost(slug)
         .then((fetchedPost) => {
-          if (fetchedPost) {
-            setPost(fetchedPost);
-          } else {
+          if (!fetchedPost) {
             navigate("/");
+          } else if (userData?.$id && fetchedPost.userId !== userData.$id) {
+            toast.error("You do not have permission to edit this article.");
+            navigate(`/post/${fetchedPost.$id}`);
+          } else {
+            setPost(fetchedPost);
           }
         })
         .finally(() => setIsLoading(false));
     } else {
       navigate("/");
     }
-  }, [slug, navigate]);
+  }, [slug, navigate, userData?.$id]);
 
   return (
     <section className="py-8 sm:py-12">

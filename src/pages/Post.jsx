@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { toast } from "react-toastify";
@@ -8,7 +8,9 @@ import {
   FiCheck,
   FiClock,
   FiEdit2,
+  FiEye,
   FiHeadphones,
+  FiMessageSquare,
   FiPause,
   FiPlay,
   FiShare2,
@@ -18,6 +20,7 @@ import {
 import parse from "html-react-parser";
 import databaseService from "../appwrite/dataBase";
 import storageService from "../appwrite/storage";
+import engagementService from "../services/engagementService";
 import useReadingProgress from "../hooks/useReadingProgress";
 import useTextToSpeech from "../hooks/useTextToSpeech";
 import {
@@ -30,10 +33,13 @@ import {
 import {
   Badge,
   Button,
+  CommentSection,
   Container,
+  LikeButton,
   Modal,
   PostCard,
   PostDetailSkeleton,
+  ScrollToTopButton,
 } from "../components";
 
 export default function Post() {
@@ -41,11 +47,23 @@ export default function Post() {
   const navigate = useNavigate();
   const [post, setPost] = useState(null);
   const [relatedPosts, setRelatedPosts] = useState([]);
+  const [relatedSummaries, setRelatedSummaries] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(null);
+
+  const [engagement, setEngagement] = useState({
+    likesCount: 0,
+    commentsCount: 0,
+    viewsCount: 0,
+    likedByCurrentUser: false,
+    comments: [],
+  });
+  const [engagementLoading, setEngagementLoading] = useState(true);
+  const [engagementError, setEngagementError] = useState("");
+  const viewedPostRef = useRef(null);
 
   const userData = useSelector((state) => state.auth.userData);
   const isAuthor = post && userData ? post.userId === userData.$id : false;
@@ -85,6 +103,49 @@ export default function Post() {
       });
   }, [slug, navigate]);
 
+  const loadEngagement = useCallback(async (postId) => {
+    if (!postId) return;
+    setEngagementLoading(true);
+    setEngagementError("");
+    try {
+      const data = await engagementService.getPostEngagement(postId);
+      setEngagement({
+        likesCount: data.likesCount ?? 0,
+        commentsCount: data.commentsCount ?? 0,
+        viewsCount: data.viewsCount ?? 0,
+        likedByCurrentUser: Boolean(data.likedByCurrentUser),
+        comments: Array.isArray(data.comments) ? data.comments : [],
+      });
+    } catch (err) {
+      setEngagementError(err?.message || "Failed to load likes and comments.");
+    } finally {
+      setEngagementLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!post?.$id) return;
+    loadEngagement(post.$id);
+  }, [post?.$id, userData?.$id, loadEngagement]);
+
+  useEffect(() => {
+    if (!post?.$id || post.status === "inactive") return;
+    if (viewedPostRef.current === post.$id) return;
+    viewedPostRef.current = post.$id;
+
+    engagementService
+      .recordView(post.$id)
+      .then((res) => {
+        if (typeof res?.viewsCount === "number") {
+          setEngagement((prev) => ({
+            ...prev,
+            viewsCount: res.viewsCount,
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [post?.$id, post?.status]);
+
   useEffect(() => {
     if (!post) return;
     databaseService
@@ -98,7 +159,14 @@ export default function Post() {
         const fallback = others.filter(
           (item) => item.category !== post.category
         );
-        setRelatedPosts([...sameCategory, ...fallback].slice(0, 3));
+        const selected = [...sameCategory, ...fallback].slice(0, 3);
+        setRelatedPosts(selected);
+        if (selected.length > 0) {
+          engagementService
+            .getEngagementSummaries(selected.map((p) => p.$id))
+            .then((res) => setRelatedSummaries(res?.summaries || {}))
+            .catch(() => setRelatedSummaries({}));
+        }
       })
       .catch(() => setRelatedPosts([]));
   }, [post]);
@@ -111,6 +179,7 @@ export default function Post() {
       .then((status) => {
         if (status) {
           storageService.deleteFile(post.featuredImage);
+          engagementService.cleanupPostEngagement(post.$id).catch(() => {});
           toast.success("Post deleted successfully!");
           setDeleteModalOpen(false);
           navigate("/");
@@ -243,6 +312,11 @@ export default function Post() {
                     {readingMinutes} min read
                   </span>
                   <span>·</span>
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <FiEye className="h-3.5 w-3.5" />
+                    {engagement.viewsCount} {engagement.viewsCount === 1 ? "view" : "views"}
+                  </span>
+                  <span>·</span>
                   <span className="text-brand font-medium">
                     {progress}% read{completed ? " · Completed" : ""}
                   </span>
@@ -251,6 +325,31 @@ export default function Post() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <LikeButton
+                postId={post.$id}
+                liked={engagement.likedByCurrentUser}
+                likesCount={engagement.likesCount}
+                isDraft={post.status === "inactive"}
+                onToggle={({ liked, likesCount }) =>
+                  setEngagement((prev) => ({
+                    ...prev,
+                    likedByCurrentUser: liked,
+                    likesCount,
+                  }))
+                }
+              />
+
+              <a
+                href="#comments-section"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-secondary hover:border-line-strong hover:text-ink hover:bg-subtle transition-colors"
+                aria-label={`${engagement.commentsCount} comments`}
+              >
+                <FiMessageSquare className="h-3.5 w-3.5" />
+                <span className="tabular-nums font-semibold">
+                  {engagement.commentsCount}
+                </span>
+              </a>
+
               <Button
                 type="button"
                 variant="outline"
@@ -431,8 +530,45 @@ export default function Post() {
           </div>
         )}
 
+        {/* Engagement Action Bar */}
+        <div className="mt-10 pt-6 border-t border-line flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <LikeButton
+              size="md"
+              postId={post.$id}
+              liked={engagement.likedByCurrentUser}
+              likesCount={engagement.likesCount}
+              isDraft={post.status === "inactive"}
+              onToggle={({ liked, likesCount }) =>
+                setEngagement((prev) => ({
+                  ...prev,
+                  likedByCurrentUser: liked,
+                  likesCount,
+                }))
+              }
+            />
+            <a
+              href="#comments-section"
+              className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink-secondary hover:border-line-strong hover:text-ink hover:bg-subtle transition-colors"
+            >
+              <FiMessageSquare className="h-4 w-4" />
+              <span className="tabular-nums font-semibold">
+                {engagement.commentsCount}
+              </span>
+              <span>{engagement.commentsCount === 1 ? "Comment" : "Comments"}</span>
+            </a>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs text-ink-muted">
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <FiEye className="h-4 w-4" />
+              {engagement.viewsCount} {engagement.viewsCount === 1 ? "view" : "views"}
+            </span>
+          </div>
+        </div>
+
         {/* Author Attribution Card */}
-        <div className="mt-12 editorial-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-subtle/40">
+        <div className="mt-8 editorial-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-subtle/40">
           <div className="flex items-center gap-3.5">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand text-base font-semibold">
               {getAuthorInitials(post.userName)}
@@ -465,6 +601,25 @@ export default function Post() {
             )}
           </div>
         </div>
+
+        {/* Comment Section */}
+        <CommentSection
+          postId={post.$id}
+          postAuthorId={post.userId}
+          isDraft={post.status === "inactive"}
+          comments={engagement.comments}
+          commentsCount={engagement.commentsCount}
+          isLoading={engagementLoading}
+          error={engagementError}
+          onRetry={() => loadEngagement(post.$id)}
+          onCommentsChange={(nextComments, nextCount) =>
+            setEngagement((prev) => ({
+              ...prev,
+              comments: nextComments,
+              commentsCount: nextCount,
+            }))
+          }
+        />
       </Container>
 
       {/* Related Articles */}
@@ -483,13 +638,25 @@ export default function Post() {
               </Link>
             </div>
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {relatedPosts.map((item) => (
-                <PostCard key={item.$id} {...item} />
-              ))}
+              {relatedPosts.map((item) => {
+                const stats = relatedSummaries[item.$id];
+                return (
+                  <PostCard
+                    key={item.$id}
+                    {...item}
+                    likesCount={stats?.likesCount}
+                    commentsCount={stats?.commentsCount}
+                    viewsCount={stats?.viewsCount}
+                  />
+                );
+              })}
             </div>
           </Container>
         </section>
       )}
+
+      {/* Floating Scroll to Top Button */}
+      <ScrollToTopButton />
 
       {/* Delete Confirmation Modal */}
       <Modal
